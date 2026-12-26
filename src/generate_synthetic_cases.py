@@ -80,68 +80,70 @@ def local_nets(positions, seed, min_fanout=2, max_fanout=4):
     return nets
 
 
+# (case key, n, die, terminal size, spacing, net count, description, position builder)
+CASES = [
+    dict(
+        key="case1", n=300, die=(0, 0, 3600, 2400), term=(24, 24), spacing=12, nets=114,
+        desc="case1: 300 terminals, 114 nets, sparse layout with mild clusters.",
+        positions=lambda: clustered_positions(300, (0, 0, 3600, 2400), (24, 24), 12,
+                                              clusters=120, jitter=18, seed=300),
+        net_seed=1300,
+    ),
+    dict(
+        key="case2", n=500, die=(0, 0, 4200, 3000), term=(26, 26), spacing=12, nets=190,
+        desc="case2: 500 terminals, 190 nets, clustered layout with local overlaps.",
+        positions=lambda: clustered_positions(500, (0, 0, 4200, 3000), (26, 26), 12,
+                                              clusters=92, jitter=20, seed=500),
+        net_seed=7,
+    ),
+    dict(
+        key="case3", n=800, die=(0, 0, 5200, 3600), term=(28, 28), spacing=14, nets=288,
+        desc="case3: 800 terminals, 288 nets, medium-density clustered layout.",
+        positions=lambda: clustered_positions(800, (0, 0, 5200, 3600), (28, 28), 14,
+                                              clusters=140, jitter=24, seed=800),
+        net_seed=1800,
+    ),
+    dict(
+        key="case4", n=1200, die=(0, 0, 6200, 4400), term=(30, 30), spacing=15, nets=427,
+        desc="case4: 1200 terminals, 427 nets, medium-density layout with long-tail displacement.",
+        positions=lambda: clustered_positions(1200, (0, 0, 6200, 4400), (30, 30), 15,
+                                              clusters=146, jitter=39, seed=1200),
+        net_seed=2,
+    ),
+    dict(
+        key="case5", n=1500, die=(0, 0, 7200, 5200), term=(30, 30), spacing=15, nets=534,
+        desc="case5: 1500 terminals, 534 nets, dense diagonal-pressure layout with high connection complexity.",
+        positions=lambda: diagonal_pressure_positions(1500, (0, 0, 7200, 5200), (30, 30), 15,
+                                                      seed=1500),
+        net_seed=2500,
+    ),
+]
+
+
 def main():
     out_dir = Path(__file__).resolve().parents[1] / "benchmark" / "synthetic"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    positions = clustered_positions(
-        n=300,
-        die=(0, 0, 3600, 2400),
-        terminal_size=(24, 24),
-        spacing=12,
-        clusters=120,
-        jitter=18,
-        seed=300,
-    )
-    write_case(
-        out_dir / "large_sparse_300.json",
-        "large_sparse_300",
-        "A larger sparse case with mild clusters and enough whitespace.",
-        die=(0, 0, 3600, 2400),
-        terminal_size=(24, 24),
-        spacing=12,
-        positions=positions,
-        nets=local_nets(positions, seed=1300),
-    )
-
-    positions = clustered_positions(
-        n=800,
-        die=(0, 0, 5200, 3600),
-        terminal_size=(28, 28),
-        spacing=14,
-        clusters=140,
-        jitter=24,
-        seed=800,
-    )
-    write_case(
-        out_dir / "large_medium_800.json",
-        "large_medium_800",
-        "A medium-density clustered case with many local overlaps.",
-        die=(0, 0, 5200, 3600),
-        terminal_size=(28, 28),
-        spacing=14,
-        positions=positions,
-        nets=local_nets(positions, seed=1800),
-    )
-
-    positions = diagonal_pressure_positions(
-        n=1500,
-        die=(0, 0, 7200, 5200),
-        terminal_size=(30, 30),
-        spacing=15,
-        seed=1500,
-    )
-    write_case(
-        out_dir / "large_dense_1500.json",
-        "large_dense_1500",
-        "A large dense diagonal pressure case that stresses displacement.",
-        die=(0, 0, 7200, 5200),
-        terminal_size=(30, 30),
-        spacing=15,
-        positions=positions,
-        nets=local_nets(positions, seed=2500),
-    )
+    for spec in CASES:
+        positions = spec["positions"]()
+        nets = local_nets(positions, seed=spec["net_seed"])
+        assert len(positions) == spec["n"], (spec["key"], len(positions))
+        assert len(nets) == spec["nets"], (spec["key"], len(nets), spec["nets"])
+        write_case(
+            out_dir / f"{spec['key']}.json",
+            spec["key"],
+            spec["desc"],
+            die=spec["die"],
+            terminal_size=spec["term"],
+            spacing=spec["spacing"],
+            positions=positions,
+            nets=nets,
+        )
+        print(f"{spec['key']}: n={len(positions)} nets={len(nets)} die={spec['die']} "
+              f"term={spec['term']} spacing={spec['spacing']}")
 
 
 if __name__ == "__main__":
     main()
+
+

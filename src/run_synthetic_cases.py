@@ -125,7 +125,16 @@ def total_displacement_for_result(gp_positions, result):
     )
 
 
-def mylegal_recover(case, initial_result, passes=2, hpwl_weight=1.0):
+def mylegal_recover(case, initial_result):
+    """Stage 1 of MyLegal: weighted-cost displacement recovery.
+
+    Cost of a layout = total displacement + total HPWL (equal weights).
+    Base step = min(w, h, spacing) // 2; the x/y candidate set uses the first
+    4 step values of each axis. Running totals after a move are updated from
+    best_score[2] / best_score[3] (see docs/mylegal-method.md, section 4).
+    """
+    passes = 2
+    xy_k = 4
     result = [tuple(point) for point in initial_result]
     gp_positions = [tuple(point) for point in case["positions"]]
     terminal_w, terminal_h = case["terminal_size"]
@@ -168,7 +177,7 @@ def mylegal_recover(case, initial_result, passes=2, hpwl_weight=1.0):
             best = current
             best_dist = current_dist
             best_score = (
-                current_total_disp + hpwl_weight * current_hpwl,
+                current_total_disp + current_hpwl,
                 current_total_disp,
                 current_hpwl,
                 current_dist,
@@ -178,8 +187,8 @@ def mylegal_recover(case, initial_result, passes=2, hpwl_weight=1.0):
                 candidates.append((x, current[1]))
             for y in y_values:
                 candidates.append((current[0], y))
-            for x in x_values[:4]:
-                for y in y_values[:4]:
+            for x in x_values[:xy_k]:
+                for y in y_values[:xy_k]:
                     candidates.append((x, y))
 
             for candidate in candidates:
@@ -197,7 +206,7 @@ def mylegal_recover(case, initial_result, passes=2, hpwl_weight=1.0):
                 candidate_hpwl = total_hpwl(case, candidate_result)
                 if candidate_hpwl > current_hpwl:
                     continue
-                weighted_cost = candidate_total_disp + hpwl_weight * candidate_hpwl
+                weighted_cost = candidate_total_disp + candidate_hpwl
                 candidate_score = (
                     weighted_cost,
                     candidate_total_disp,
@@ -220,6 +229,101 @@ def mylegal_recover(case, initial_result, passes=2, hpwl_weight=1.0):
     return result
 
 
+def guarded_refine(case, initial_result, passes=3, knn=10):
+    """Monotone post-processing for MyLegal (method extension).
+
+    Accepts a change only if total displacement, max displacement and total
+    HPWL are each no larger than before, at least one is strictly smaller, and
+    the layout stays legal. Stage A: single-terminal shifts on a pitch grid.
+    Stage B: swaps with nearest neighbours. Stage C: long GP-directed jumps and
+    swaps for the worst-displaced terminal.
+    """
+    res = [tuple(p) for p in initial_result]
+    gp = [tuple(p) for p in case["positions"]]
+    nets = case.get("nets") or []
+    n = len(res)
+    nets_of = [[] for _ in range(n)]
+    for e, net in enumerate(nets):
+        for i in net:
+            nets_of[i].append(e)
+    terminal_w, terminal_h = case["terminal_size"]
+    spacing = case["terminal_spacing"]
+    px, py = terminal_w + spacing, terminal_h + spacing
+    offsets = [(dx, dy) for dx in (-px, 0, px) for dy in (-py, 0, py) if (dx, dy) != (0, 0)]
+    offsets += [(dx, dy) for dx in (-px // 2, px // 2) for dy in (-py // 2, py // 2)]
+
+    disp = [distance_to_gp(res[i], gp[i]) for i in range(n)]
+    state = {"tot": sum(disp), "mx": max(disp) if disp else 0}
+
+    def net_sum(idx, pos):
+        return sum(hpwl([pos[j] for j in nets[e]]) for e in idx)
+
+    def try_move(changes):
+        new_disp = {i: distance_to_gp(p, gp[i]) for i, p in changes.items()}
+        new_tot = state["tot"] + sum(new_disp[i] - disp[i] for i in changes)
+        if new_tot > state["tot"]:
+            return False
+        new_mx = max(new_disp.get(i, disp[i]) for i in range(n))
+        if new_mx > state["mx"]:
+            return False
+        affected = sorted({e for i in changes for e in nets_of[i]})
+        temp = list(res)
+        for i, p in changes.items():
+            temp[i] = p
+        dh = net_sum(affected, temp) - net_sum(affected, res) if affected else 0
+        if dh > 0:
+            return False
+        if new_tot == state["tot"] and new_mx == state["mx"] and dh == 0:
+            return False
+        for i, p in changes.items():
+            if not is_legal_position(i, p, temp, case):
+                return False
+        for i, p in changes.items():
+            res[i] = p
+            disp[i] = new_disp[i]
+        state["tot"], state["mx"] = new_tot, new_mx
+        return True
+
+    for _ in range(passes):
+        moved = False
+        for i in range(n):
+            for dx, dy in offsets:
+                if try_move({i: (res[i][0] + dx, res[i][1] + dy)}):
+                    moved = True
+                    break
+        for i in range(n):
+            near = sorted(
+                (j for j in range(n) if j != i),
+                key=lambda j: abs(res[j][0] - res[i][0]) + abs(res[j][1] - res[i][1]),
+            )[:knn]
+            for j in near:
+                if try_move({i: res[j], j: res[i]}):
+                    moved = True
+        # Stage C: attack the worst-displaced terminals directly.
+        for i in range(n):
+            if disp[i] != state["mx"] or disp[i] == 0:
+                continue
+            cx, cy = res[i]
+            gx, gy = gp[i]
+            sx = 1 if gx > cx else -1
+            sy = 1 if gy > cy else -1
+            targets = []
+            for k in range(1, 60):
+                targets.append((cx + sx * k * px // 2, cy))
+                targets.append((cx, cy + sy * k * py // 2))
+                targets.append((cx + sx * k * px // 2, cy + sy * k * py // 2))
+            targets.append(gp[i])
+            for t in targets:
+                if try_move({i: t}):
+                    moved = True
+                    break
+            for j in range(n):
+                if j != i and disp[i] == state["mx"] and try_move({i: res[j], j: res[i]}):
+                    moved = True
+        if not moved:
+            break
+    return res
+
 def run_legalization(case, mode):
     die, terminals = make_inputs(case)
 
@@ -232,7 +336,8 @@ def run_legalization(case, mode):
 
     if mode == "mylegal":
         nglic_result = run_legalization(case, "nglic")
-        return mylegal_recover(case, nglic_result)
+        recovered = mylegal_recover(case, nglic_result)
+        return guarded_refine(case, recovered)
 
     if mode == "abacus":
         dplacer = dplacer_horizon.Dplacer()

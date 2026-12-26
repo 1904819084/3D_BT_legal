@@ -1,6 +1,6 @@
 {
-  "name": "large_sparse_300",
-  "description": "A larger sparse case with mild clusters and enough whitespace.",
+  "name": "case1",
+  "description": "case1: 300 terminals, 114 nets, sparse layout with mild clusters.",
   "die": [
     0,
     0,

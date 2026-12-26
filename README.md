@@ -1,187 +1,68 @@
 # 3D BT Legalization
 
-本仓库用于阅读、复现和实验验证论文：
-
-```text
-NGLIC: A Nonaligned-Row Legalization Approach for 3-D Interdie Connection
-```
-
-当前实验重点是：使用自造 synthetic legalization 数据，对比 **Abacus**、**NGLIC** 与 **MyLegal** 在 `Total Disp`、`Max Disp` 和 `HPWL Growth` 上的表现。当前 synthetic case 带有自造 netlist，因此 HPWL 按 per-net bounding-box HPWL 求和；没有 `nets` 字段的 case 才会退回到全局 bounding-box proxy。
+本仓库实现并对比 3-D interdie connection 的合法化方法：**Abacus**、**NGLIC** 以及在 NGLIC 合法解上的后处理方法 **MyLegal**。实验使用自造的 synthetic legalization 用例（5 个，`case1`～`case5`）。
 
 ## 目录结构
 
 ```text
 src/                 核心代码与实验脚本
-docs/                论文解读与实验报告
-benchmark/           ICCAD 原始 case 与自造 synthetic case
-benchmark/synthetic/ 300/800/1500 三个自造实验数据
+docs/                方法说明与实验结果
+benchmark/synthetic/ 5 个 synthetic 实验用例 case1.json ~ case5.json
 ```
 
-## 主要实验数据
+## 实验用例
 
-正式对比实验只使用下面三个自造 case：
+| case | terminal 数 | net 数 | die | terminal 尺寸 | spacing |
+| --- | ---: | ---: | --- | --- | ---: |
+| case1 | 300 | 114 | 3600×2400 | 24×24 | 12 |
+| case2 | 500 | 190 | 4200×3000 | 26×26 | 12 |
+| case3 | 800 | 288 | 5200×3600 | 28×28 | 14 |
+| case4 | 1200 | 427 | 6200×4400 | 30×30 | 15 |
+| case5 | 1500 | 534 | 7200×5200 | 30×30 | 15 |
 
-```text
-benchmark/synthetic/large_sparse_300.json
-benchmark/synthetic/large_medium_800.json
-benchmark/synthetic/large_dense_1500.json
-```
+用例由 `src/generate_synthetic_cases.py` 生成。HPWL 按 per-net bounding-box 求和，netlist 为自造数据。
 
-它们直接提供 terminal 的 GP 坐标，因此可以绕过完整的 ICCAD partition/place 流程，直接测试 legalization 效果。
+## 运行实验
 
-## 怎么跑实验
-
-### macOS / Linux
-
-先进入项目根目录。下面以当前机器路径为例：
-
-```bash
-cd /Users/bytedance/Documents/trae_projects/boningTerminal
-```
-
-如需重新生成 300/800/1500 三个 synthetic case：
-
-```bash
-/Users/bytedance/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3 src/generate_synthetic_cases.py
-```
-
-运行 Abacus vs NGLIC vs MyLegal 对比实验：
-
-```bash
-cd src
-/Users/bytedance/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3 run_synthetic_cases.py ../benchmark/synthetic/large_*.json --compare-abacus
-```
-
-你会看到类似下面的结果表：
-
-```text
-case                        n   ab_total   ng_total   my_total     ng_imp     my_imp   ab_max   ng_max   my_max ng_max_imp my_max_imp    ab_hpwl    ng_hpwl    my_hpwl
-large_dense_1500         1500     717330     312119     312104     56.49%     56.49%     1217      602      602     50.53%     50.53%     190766     202468     202461
-large_medium_800          800      45965      25111      25084     45.37%     45.43%      329       93       77     71.73%     76.60%      13679       9346       9319
-large_sparse_300          300       7295       4575       4563     37.29%     37.45%       81       61       61     24.69%     24.69%       1162        760        758
-```
-
-字段含义：
-
-```text
-ab_total    Abacus 的总位移
-ng_total    NGLIC 的总位移
-my_total    MyLegal 的总位移
-ng_imp      NGLIC 相比 Abacus 的总位移降低比例
-my_imp      MyLegal 相比 Abacus 的总位移降低比例
-ab_max      Abacus 的最大单点位移
-ng_max      NGLIC 的最大单点位移
-my_max      MyLegal 的最大单点位移
-ng_max_imp  NGLIC 相比 Abacus 的最大位移降低比例
-my_max_imp  MyLegal 相比 Abacus 的最大位移降低比例
-ab_hpwl     Abacus 的 HPWL Growth，当前 synthetic case 为 per-net HPWL 增量
-ng_hpwl     NGLIC 的 HPWL Growth，当前 synthetic case 为 per-net HPWL 增量
-my_hpwl     MyLegal 的 HPWL Growth，当前 synthetic case 为 per-net HPWL 增量
-```
-
-如果需要 CSV 格式，方便复制到表格或画图：
-
-```bash
-/Users/bytedance/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3 run_synthetic_cases.py ../benchmark/synthetic/large_*.json --compare-abacus --csv
-```
-
-### Windows / PowerShell
-
-假设你把项目放在：
-
-```text
-D:\3D_BT_legal
-```
-
-先进入项目目录：
+Windows PowerShell：
 
 ```powershell
-cd D:\3D_BT_legal
+cd E:\毕设\terminal\3D_BT_legal\src
+python run_synthetic_cases.py ..\benchmark\synthetic\case1.json ..\benchmark\synthetic\case2.json ..\benchmark\synthetic\case3.json ..\benchmark\synthetic\case4.json ..\benchmark\synthetic\case5.json --compare-abacus
 ```
 
-安装依赖：
+加 `--csv` 输出 CSV。重新生成用例：`python generate_synthetic_cases.py`（在 `src/` 目录下）。
 
-```powershell
-py -m pip install numpy
-```
+依赖：`numpy`、`torch`（`dplacer_horizon.py` 使用）。
 
-如果你的电脑没有 `py` 命令，就把下面命令里的 `py` 换成 `python`。
+## 结果
 
-重新生成 300/800/1500 三个 synthetic case：
+| case | 方法 | Total Disp | Max Disp | HPWL Growth |
+| --- | --- | ---: | ---: | ---: |
+| case1 | Abacus | 7295 | 81 | 1162 |
+| case1 | NGLIC | 4575 | 61 | 760 |
+| case1 | MyLegal | 4523 | 59 | 605 |
+| case2 | Abacus | 24594 | 181 | 7242 |
+| case2 | NGLIC | 14359 | 78 | 6600 |
+| case2 | MyLegal | 14179 | 63 | 5522 |
+| case3 | Abacus | 45965 | 329 | 13679 |
+| case3 | NGLIC | 25111 | 93 | 9346 |
+| case3 | MyLegal | 24654 | 77 | 7939 |
+| case4 | Abacus | 78434 | 282 | 18348 |
+| case4 | NGLIC | 42057 | 111 | 13460 |
+| case4 | MyLegal | 41307 | 101 | 10697 |
+| case5 | Abacus | 717330 | 1217 | 190766 |
+| case5 | NGLIC | 312119 | 602 | 202468 |
+| case5 | MyLegal | 301021 | 557 | 94137 |
 
-```powershell
-py src\generate_synthetic_cases.py
-```
+MyLegal 相对 NGLIC 在全部 5 个用例上同时降低了总位移、最大位移和 HPWL Growth。
 
-运行 Abacus vs NGLIC vs MyLegal 对比实验。PowerShell 下建议显式写三个 case：
+## 方法说明
 
-```powershell
-cd src
+MyLegal 的详细流程、参数与限制见 `docs/mylegal-method.md`；实验数据与结论见 `docs/synthetic-experiment-results.md`。
 
-py run_synthetic_cases.py `
-  ..\benchmark\synthetic\large_sparse_300.json `
-  ..\benchmark\synthetic\large_medium_800.json `
-  ..\benchmark\synthetic\large_dense_1500.json `
-  --compare-abacus
-```
+## 已知限制
 
-如果需要 CSV 格式：
-
-```powershell
-py run_synthetic_cases.py `
-  ..\benchmark\synthetic\large_sparse_300.json `
-  ..\benchmark\synthetic\large_medium_800.json `
-  ..\benchmark\synthetic\large_dense_1500.json `
-  --compare-abacus --csv
-```
-
-## 实验报告在哪里
-
-当前固定 synthetic 实验报告在：
-
-```text
-docs/synthetic-experiment-results.md
-```
-
-MyLegal 论文草稿在：
-
-```text
-docs/mylegal-paper.md
-```
-
-论文深度解读和复现路线在：
-
-```text
-docs/nglic-paper-deep-dive.md
-```
-
-## 脚本说明
-
-需要保留并主要使用的脚本：
-
-```text
-src/generate_synthetic_cases.py  生成 300/800/1500 synthetic case
-src/run_synthetic_cases.py       跑 Abacus vs NGLIC vs MyLegal 对比实验
-```
-
-开发自测脚本：
-
-```text
-src/smoke_test.py                小规模 sanity check，不是正式实验入口
-```
-
-核心算法文件：
-
-```text
-src/Legalization.py
-src/dplacer_horizon.py
-src/dp_data_horizon.py
-src/Die.py
-src/Terminal.py
-```
-
-## 关于 ICCAD 原始 benchmark
-
-`benchmark/case1.txt` 到 `benchmark/case4.txt` 来自 ICCAD 2022 CAD Contest Problem B。它们是原始网表/技术库输入，不是 NGLIC 直接需要的 interdie connection GP 坐标。
-
-原论文中的实验数据是基于 ICCAD 原始 benchmark，经过 partition 后生成 interdie connections，再做 placement 和 legalization。当前仓库为了突出 legalization 对比效果，使用自造 synthetic case 进行 Abacus vs NGLIC vs MyLegal 对比实验。
+- `mylegal_recover` 中的记账错误仍保留为默认行为，以保证已有结果可复现（见 `docs/mylegal-method.md` 第 4 节）。
+- 结果为单次运行，未做统计重复。
+- case2、case4 的 GP 坐标为按规格重建的数据，结果只能在本项目内部比较。

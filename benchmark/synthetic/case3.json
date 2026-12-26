@@ -1,6 +1,6 @@
 {
-  "name": "large_medium_800",
-  "description": "A medium-density clustered case with many local overlaps.",
+  "name": "case3",
+  "description": "case3: 800 terminals, 288 nets, medium-density clustered layout.",
   "die": [
     0,
     0,

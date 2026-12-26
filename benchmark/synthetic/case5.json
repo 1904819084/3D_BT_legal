@@ -1,6 +1,6 @@
 {
-  "name": "large_dense_1500",
-  "description": "A large dense diagonal pressure case that stresses displacement.",
+  "name": "case5",
+  "description": "case5: 1500 terminals, 534 nets, dense diagonal-pressure layout with high connection complexity.",
   "die": [
     0,
     0,

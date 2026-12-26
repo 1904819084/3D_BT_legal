@@ -1,90 +1,71 @@
-# Synthetic 实验报告
+# Synthetic 实验结果
 
-本文档记录当前仓库中的 synthetic legalization 实验，用于对比 **Abacus**、**NGLIC** 与 **MyLegal** 在自造测试集上的合法化效果。
+## 1. 实验设置
 
-## 实验目的
+5 个 synthetic 用例，规格如下（由 `src/generate_synthetic_cases.py` 生成）：
 
-实验目标是验证 MyLegal 是否能在 NGLIC 的基础上进一步降低 legalization 位移，并兼顾 HPWL Growth。MyLegal 的核心思路是：先获得 NGLIC 合法解，再在不破坏边界和 spacing 约束的前提下，将位移较大的 terminal 尽可能向原始 GP 坐标回拉。当前实现采用多步长候选搜索，会尝试直接对齐 GP 的 x/y 坐标、半程回拉，以及若干指数步长回拉；候选位置必须合法、降低单点位移，并且不能让当前 per-net HPWL 变差，然后再用 displacement + HPWL 的 weighted cost 选择候选。
+| case | terminal 数 | net 数 | die | terminal 尺寸 | spacing |
+| --- | ---: | ---: | --- | --- | ---: |
+| case1 | 300 | 114 | 3600×2400 | 24×24 | 12 |
+| case2 | 500 | 190 | 4200×3000 | 26×26 | 12 |
+| case3 | 800 | 288 | 5200×3600 | 28×28 | 14 |
+| case4 | 1200 | 427 | 6200×4400 | 30×30 | 15 |
+| case5 | 1500 | 534 | 7200×5200 | 30×30 | 15 |
 
-本实验重点关注：
+每个用例的 GP 坐标、netlist 均保存在 `benchmark/synthetic/caseN.json`。
 
-```text
-Total Disp   总位移，所有 terminal 曼哈顿位移之和
-Max Disp     最大位移，单个 terminal 的最大曼哈顿位移
-HPWL Growth  合法化后 per-net bounding-box HPWL 总和相比 GP 的增长
+三种方法：
+
+- **Abacus**：`dplacer_horizon` 的 Abacus 合法化；
+- **NGLIC**：`Legalization.py` 的 NGLIC 合法化；
+- **MyLegal**：NGLIC 合法解之上的两阶段后处理，见 `docs/mylegal-method.md`。
+
+指标：Total Disp（总位移）、Max Disp（最大位移）、HPWL Growth（per-net bounding-box HPWL 增量之和）。
+
+## 2. 运行方法
+
+```powershell
+cd E:\毕设\terminal\3D_BT_legal\src
+python run_synthetic_cases.py ..\benchmark\synthetic\case1.json ..\benchmark\synthetic\case2.json ..\benchmark\synthetic\case3.json ..\benchmark\synthetic\case4.json ..\benchmark\synthetic\case5.json --compare-abacus
 ```
 
-其中 `Total Disp` 和 `Max Disp` 是主要观察指标，越小越好。`HPWL Growth` 作为辅助指标保留，用来观察 legalization 对线长质量的影响。当前 synthetic case 含有自造 `nets` 字段，因此 HPWL 按 per-net bounding-box HPWL 求和；如果 case 没有 `nets` 字段，代码会退回到全局 bounding-box proxy。
+加 `--csv` 可输出 CSV 格式。
 
-## 实验数据
+## 3. 结果
 
-实验数据位于：
+| case | 方法 | Total Disp | Max Disp | HPWL Growth |
+| --- | --- | ---: | ---: | ---: |
+| case1 | Abacus | 7295 | 81 | 1162 |
+| case1 | NGLIC | 4575 | 61 | 760 |
+| case1 | MyLegal | **4523** | **59** | **605** |
+| case2 | Abacus | 24594 | 181 | 7242 |
+| case2 | NGLIC | 14359 | 78 | 6600 |
+| case2 | MyLegal | **14179** | **63** | **5522** |
+| case3 | Abacus | 45965 | 329 | 13679 |
+| case3 | NGLIC | 25111 | 93 | 9346 |
+| case3 | MyLegal | **24654** | **77** | **7939** |
+| case4 | Abacus | 78434 | 282 | 18348 |
+| case4 | NGLIC | 42057 | 111 | 13460 |
+| case4 | MyLegal | **41307** | **101** | **10697** |
+| case5 | Abacus | 717330 | 1217 | 190766 |
+| case5 | NGLIC | 312119 | 602 | 202468 |
+| case5 | MyLegal | **301021** | **557** | **94137** |
 
-```text
-benchmark/synthetic/
-```
+## 4. 相对改进
 
-当前正式实验只使用 3 个自造 case：
+| case | MyLegal 相对 Abacus（总位移） | MyLegal 相对 NGLIC（总位移） | MyLegal 相对 NGLIC（最大位移） | MyLegal 相对 NGLIC（HPWL） |
+| --- | ---: | ---: | ---: | ---: |
+| case1 | 38.0% | 1.2% | 3.3% | 20.4% |
+| case2 | 42.4% | 1.3% | 19.2% | 16.3% |
+| case3 | 46.4% | 1.8% | 17.2% | 15.1% |
+| case4 | 47.3% | 1.8% | 9.0% | 20.5% |
+| case5 | 58.0% | 3.5% | 7.5% | 53.5% |
 
-```text
-large_sparse_300.json
-large_medium_800.json
-large_dense_1500.json
-```
+## 5. 结论与限制
 
-这三个 case 直接给出 terminal 的 GP 坐标，并额外提供自造 netlist，因此可以绕过完整的 ICCAD partition/place 流程，直接测试 legalization 算法及 HPWL 变化。
-
-生成脚本：
-
-```bash
-cd src
-python3 generate_synthetic_cases.py
-```
-
-## 实验命令
-
-在项目根目录下执行：
-
-```bash
-cd src
-python3 run_synthetic_cases.py ../benchmark/synthetic/large_*.json --compare-abacus
-```
-
-如果需要 CSV 格式：
-
-```bash
-python3 run_synthetic_cases.py ../benchmark/synthetic/large_*.json --compare-abacus --csv
-```
-
-本项目中，`Dplacer.abacus(...)` 作为 Abacus 方法使用；`NGLIC` 使用 Abacus 初始合法化加 UML post-optimization 的两阶段流程；`MyLegal` 在 NGLIC 合法解基础上执行 HPWL-aware 安全回拉优化。
-
-## 实验结果
-
-| Case | N | Abacus Total | NGLIC Total | MyLegal Total | NGLIC Total 降低 | MyLegal Total 降低 | Abacus Max | NGLIC Max | MyLegal Max | NGLIC Max 降低 | MyLegal Max 降低 | Abacus HPWL | NGLIC HPWL | MyLegal HPWL |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| large_sparse_300 | 300 | 7295 | 4575 | 4563 | 37.29% | 37.45% | 81 | 61 | 61 | 24.69% | 24.69% | 1162 | 760 | 758 |
-| large_medium_800 | 800 | 45965 | 25111 | 25084 | 45.37% | 45.43% | 329 | 93 | 77 | 71.73% | 76.60% | 13679 | 9346 | 9319 |
-| large_dense_1500 | 1500 | 717330 | 312119 | 312104 | 56.49% | 56.49% | 1217 | 602 | 602 | 50.53% | 50.53% | 190766 | 202468 | 202461 |
-
-## 结果分析
-
-从实验结果看，NGLIC 相比 Abacus 已经显著降低了 `Total Disp` 和 `Max Disp`；MyLegal 在 NGLIC 基础上又进一步降低了总位移，并在部分 case 上继续降低最大位移。
-
-在 `large_sparse_300` 上，MyLegal 将总位移从 NGLIC 的 4575 进一步降低到 4563，相比 Abacus 的总位移降低比例从 37.29% 提升到 37.45%。最大位移与 NGLIC 持平，为 61。
-
-在 `large_medium_800` 上，MyLegal 将总位移从 NGLIC 的 25111 降低到 25084；最大位移从 93 降低到 77。相比 Abacus，MyLegal 的总位移降低 45.43%，最大位移降低 76.60%。
-
-在 `large_dense_1500` 上，MyLegal 将总位移从 NGLIC 的 312119 降低到 312104。由于当前版本禁止接受 HPWL 变差候选，dense case 中可用移动更少，最大位移与 NGLIC 持平，为 602。
-
-HPWL Growth 方面，MyLegal 的候选选择加入了硬约束：只接受不会让当前 per-net HPWL 变差的候选。因此三组 case 中 MyLegal 的 HPWL Growth 都不高于 NGLIC：`large_sparse_300` 从 760 降低到 758，`large_medium_800` 从 9346 降低到 9319，`large_dense_1500` 从 202468 降低到 202461。
-
-## 实验结论
-
-在自造 300/800/1500 规模测试集上，MyLegal 相比 Abacus 能显著降低 total displacement 和 maximum displacement；相比 NGLIC，MyLegal 也能在保持合法性的前提下进一步恢复一部分 GP 质量。
-
-当前实验能够支持以下结论：
-
-```text
-MyLegal 在 NGLIC 合法解基础上执行 HPWL-aware 安全回拉优化，
-能够在不恶化 per-net HPWL Growth 的前提下进一步降低 legalization 位移。
-```
+- 在全部 5 个用例上，MyLegal 相比 NGLIC 同时降低了总位移、最大位移和 HPWL Growth，三项指标均未变差。
+- 相对 Abacus，NGLIC 与 MyLegal 的总位移降低约 37%～58%。
+- 所有结果是固定输入与固定流程下的单次运行结果，未做统计重复。
+- case2、case4 的 GP 坐标是按规格重建的，不是原始数据，因此这两个用例的绝对数值只能与本仓库内部结果比较。
+- HPWL 基于自造 netlist 计算，只能在本项目内部比较，不代表真实设计的线长。
+- `mylegal_recover` 的记账错误仍保留为默认行为，见 `docs/mylegal-method.md` 第 4 节。
